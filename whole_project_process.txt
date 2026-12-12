@@ -1,0 +1,482 @@
+HackerRank Orchestrate December 2026 - Complete Process
+
+Project
+- Challenge: Are the Campaigns Working?
+- Repository: hackerrank-orchestrate-december26
+- Goal: Build an agent that recommends campaign placements and budget allocations.
+- Current status: NOT READY FOR SUBMISSION
+
+1. Repository Setup
+
+Open the repository root:
+C:\HackerRank Orchestrate\hackerrank-orchestrate-december26
+
+Review:
+- AGENTS.md
+- README.md
+- problem_statement.md
+- SUBMISSION.md
+- agent_trace_instructions.md
+- dataset/output_json.md
+
+Do not modify supplied dataset files.
+
+2. Understand the Challenge
+
+The agent must:
+- Generate one plan for each 500 scored request.
+- Use the campaign brief, case scopes, ad catalog, deliveries, outcomes,
+  secondary reports, ad limits, A/B comparisons, and creatives.
+- Use only evidence available at each request's as_of date.
+- Match scope, ad, delivery, outcome, secondary, and limit records correctly.
+- Respect eligibility, scope caps, ad limits, budget, objective, and secondary limit.
+- Leave unsupported budget unallocated.
+- Cite real source IDs.
+- Generate the exact required CSV columns.
+
+3. Required Output
+
+Write output.csv with this exact header:
+
+case_id,allocations_json,unallocated_budget_usd,decision_metrics_json,creative_recommendations_json,comparisons_json,evidence_refs_json,rationale
+
+Requirements:
+- Exactly 500 data rows.
+- Exactly one row per marketing_requests.csv case_id.
+- Every _json column must contain a JSON array.
+- Use [] for an empty array.
+- Use null for unavailable or pending values.
+- Use numeric 0 for measured zero.
+- Use UTF-8 and LF line endings.
+- Keep JSON compact and on one line.
+- Do not hand-edit or post-process output.csv to force correctness.
+
+4. Implementation Structure
+
+code/main.py
+- Entry point.
+- Loads marketing requests.
+- Runs the agent.
+- Writes output CSV.
+- Runs the evaluator.
+
+code/agent/
+- orchestrator.py
+- evidence_tools.py
+- metric_calculator.py
+- budget_allocator.py
+- ab_comparison.py
+- creative_analyzer.py
+- csv_writer.py
+- validator.py
+- evaluator.py
+- test_economics.py
+
+code/tests/
+- Snapshot, economics, block, allocation, A/B, and edge-case regression tests.
+
+code/evaluation/
+- evaluation.md
+- usage_report.md
+
+code/README.md
+- Setup instructions.
+- Reproduction command.
+- Deterministic behavior.
+- Model usage and cost explanation.
+
+5. Evidence Retrieval Rules
+
+For each request:
+1. Read case_id, campaign_id, question, as_of, budget, objective,
+   success_event, outcome_value, incentive, secondary_metric, operator,
+   and limit.
+2. Load the matching campaign brief.
+3. Load case-specific scopes.
+4. Reject ineligible scopes.
+5. Reject scopes without a cutoff-valid ad/delivery match.
+6. Match delivery_report.ad_id to ads.ad_id.
+7. Match outcome and secondary reports by delivery_id.
+8. Filter delivery, outcome, secondary, A/B, and segment evidence by as_of.
+9. Check settles_on for confirmed versus pending status.
+10. Select and cite only authoritative snapshots.
+11. Apply scope caps and ad limits.
+12. Generate allocation and rationale.
+
+6. Snapshot and Metric Rules
+
+Outcome reports:
+- reported_on must be <= as_of.
+- settles_on must be <= as_of for confirmed status.
+- Count only confirmed records.
+- Do not sum original and replacement snapshots.
+- Use an explicit signed/final replacement record when the source establishes replacement.
+- If snapshot precedence is ambiguous, mark it unresolved instead of guessing.
+- Preserve the selected report_id.
+
+Secondary reports:
+- reported_on must be <= as_of.
+- settles_on must be <= as_of for confirmed status.
+- Calculate the correct numerator and denominator.
+- Do not sum superseded duplicate snapshots.
+- Mark pending or unavailable rather than confirmed.
+
+Primary metrics:
+- cost_per_outcome
+- net_value
+- max_confirmed_outcomes
+
+Secondary metrics:
+- Request-specific.
+- Operator <= or >=.
+- Return true, false, or null for meets_limit.
+
+7. Signed Economics Rules
+
+For net-value cases:
+- Match exact scope_id, ad_id, effective_on, and reported_on.
+- Use the signed economic record at or before as_of.
+- Do not use provisional or superseded records after a signed record is effective.
+- Read contribution per qualifying outcome from the source.
+- Read reservation cost or full-block amount from the source.
+- Read incentive cost from the request.
+- Read any setup fee only from explicit source data.
+- Do not assign economics to unrelated ad/scope pairs.
+- Mark missing economics unavailable or unproven.
+- Reject negative net-value alternatives where the request requires positive net value.
+
+Net-value formula for reservation cases:
+
+net_value =
+qualifying_outcomes
+* (contribution_per_qualifying_outcome - incentive_cost_per_outcome)
+- reservation_cost
+
+For max-confirmed-outcomes block requests:
+- Use the applicable signed block price.
+- Historical outcomes must come from the same selected settled delivery and snapshot.
+- If the request explicitly gives a projection formula, calculate:
+
+projected_outcomes =
+floor(allocated_budget / historical_spend * historical_outcomes)
+
+- No partial block unless the request permits it.
+- Leave the budget unallocated if no valid full block is available.
+
+8. Allocation Rules
+
+Every funded allocation must pass:
+- Correct campaign.
+- Correct and eligible scope.
+- Correct ad.
+- Delivery date <= as_of.
+- Scope cap.
+- Applicable ad limit.
+- Settled primary evidence.
+- Request-specific minimum outcome threshold where stated.
+- Secondary limit pass.
+- Objective-specific economic requirement.
+- Budget reconciliation.
+- No duplicate counting.
+
+Do not remove or fund allocation based only on missing economics.
+Do not fund zero or pending primary evidence as confirmed success.
+Do not fund negative net-value alternatives.
+
+9. A/B Comparison Rules
+
+Completed comparisons:
+- status = analyzed
+- use the actual comparison_id
+- report actual arm IDs
+- report varied and held_fixed
+- calculate primary metric per arm
+- calculate secondary metric per arm
+- include spend and qualifying outcomes for cost-per-outcome
+- include counts behind rate metrics
+- identify pending or unavailable arms
+- provide a decision-relevant finding
+- preserve actual source IDs
+
+Proposed comparisons:
+- status = proposed
+- comparison_id = null
+- short arm names
+- varied list
+- held_fixed list
+- decision_rule
+
+Conditional fields:
+- estimated_cost_usd
+- available_for_test_usd
+- fits_budget
+- fits_deadline
+- sample_size
+- settlement_time
+- one_time_fees
+
+Only add conditional fields when actual request or database evidence supplies them.
+Do not fabricate prices, sample size, fees, settlement dates, or deadlines.
+
+A valid generic proposal may remain proposed if the request asks for a test and no source-backed price/timing evidence exists.
+An infeasible proposal may remain proposed if clearly marked and explained.
+
+10. Creative Recommendation Rules
+
+Generate creative recommendations only when the request asks for:
+- creative
+- test
+- edit
+- opening
+- copy
+- CTA
+- image
+- video
+- new ad
+- or an equivalent creative decision
+
+When relevant:
+- Inspect media_path.
+- Inspect image/video details.
+- Cite exact timestamp when needed.
+- Cite exact copy or CTA.
+- Do not claim A/B credit without completed comparison evidence.
+- Separate observed facts from proposed experiments.
+
+11. Evidence Reference Rules
+
+Each evidence_refs_json entry must contain:
+- source_id
+- detail
+
+source_id must be an actual:
+- campaign ID
+- scope ID
+- ad ID
+- delivery ID
+- outcome report ID
+- secondary report ID
+- ad-limit ID
+- comparison ID
+- video segment ID
+
+Do not use synthetic source IDs such as scope:ad.
+Do not cite pending or future reports as confirmed evidence.
+Do not cite superseded snapshots as selected evidence.
+
+12. Remediation Sequence
+
+Phase A - Snapshot Engine
+- Replace text-ranking-only snapshot selection.
+- Use explicit signed/final replacement metadata.
+- Use unresolved status when precedence is ambiguous.
+- Add pending and superseded tests.
+
+Phase B - Signed Economics
+- Parse only exact signed ad-limit records.
+- Match scope_id and ad_id.
+- Check effective_on and reported_on.
+- Reject provisional records superseded by signed records.
+- Mark missing economics unavailable.
+- Reject negative net-value alternatives.
+
+Phase C - Block and Reservation Projection
+- Reconstruct full block projection when the request states the formula.
+- Apply signed block amount.
+- Use the same historical delivery and selected settled snapshot.
+- Use floor rounding.
+- Reject partial blocks where full block is required.
+
+Phase D - A/B Tests
+- Preserve actual completion evidence.
+- Add arm-level primary and secondary metrics.
+- Parse test fees and prices only from source records.
+- Calculate available test budget from rollout unallocated budget.
+- Include deadline feasibility only when source and request provide timing.
+- Preserve generic proposals when evidence is missing.
+
+Phase E - Independent Evaluator
+- Independently recompute results from source SQLite databases.
+- Check exact schema and 500 IDs.
+- Check budget, eligibility, scopes, ad limits.
+- Check primary and secondary metrics.
+- Check snapshot precedence.
+- Check pending evidence exclusion.
+- Check net/block calculations.
+- Check A/B fields.
+- Check evidence source IDs.
+- Check rationale consistency.
+- Add double-counting checks.
+
+13. Regression Tests
+
+Minimum test set:
+- Original outcome report without replacement.
+- Signed replacement supersedes original.
+- Multiple replacements.
+- Pending replacement.
+- Ambiguous replacement.
+- Original and replacement must not be summed.
+- Pending outcome excluded.
+- Zero confirmed outcome excluded.
+- Missing primary evidence excluded.
+- Secondary snapshot pending/final selection.
+- 76 secondary duplicate snapshot groups.
+- 44 signed outcome replacement records.
+- 37 removal cases.
+- 52 net-value cases.
+- 10 exact signed economic case set.
+- 207 proposed comparisons.
+- Source-supported and infeasible test cases.
+- Generic test no-fabrication case.
+- Full block projection.
+- Partial block rejection.
+- Scope/ad/effective/reported economics binding.
+- Evidence source existence.
+- Rationale consistency.
+
+14. Final Validation Before Candidate Generation
+
+Run:
+
+py -m compileall -q code
+py -m unittest discover -s code/tests -v
+
+Do not run a submission output command until all critical tests pass.
+Do not overwrite output.csv.
+
+Generate separate candidate:
+
+py code/main.py --output candidate_output.csv
+
+Independent audit candidate_output.csv:
+- 500 rows.
+- 500 unique case IDs.
+- Exact header.
+- No extra/missing IDs.
+- JSON arrays valid.
+- Budget reconcile.
+- Scope/ad/campaign eligibility.
+- Scope cap and ad limit pass.
+- Settled primary evidence only.
+- Secondary pass.
+- Net/block calculations.
+- Evidence IDs exist.
+- No pending/future refs.
+- No superseded snapshots.
+- 207 proposal contracts checked.
+- Rationale consistent.
+
+15. Preserve Baseline
+
+Keep:
+- output.baseline.csv
+- output.csv
+- candidate_output.csv
+
+Do not replace output.csv until the final review is approved.
+
+Compare candidate against baseline:
+- Count changed allocation rows.
+- Recalculate each changed case.
+- Classify better, removal, or unsupported.
+- Keep all 93 changed allocation cases under case-level review.
+
+16. Safe Candidate Replacement
+
+Only after final approval:
+1. Back up output.csv.
+2. Replace output.csv with candidate_output.csv through the solution run.
+3. Never copy or manually edit output rows.
+4. Rerun the complete solution.
+5. Rerun evaluator and 500-case audit.
+
+17. Submission Packaging
+
+code.zip must contain:
+- Runnable solution.
+- evaluator.
+- tools.
+- prompts/configuration templates.
+- dependency manifest.
+- solution README.
+- evaluation/evaluation.md.
+- evaluation/usage_report.md.
+- scored agent traces.
+
+Exclude:
+- dataset/
+- virtual environments.
+- node_modules.
+- cache/build output.
+- editor files.
+- .git/.
+- generated submission CSV/ZIP.
+- secrets/API keys.
+
+output.csv must contain:
+- Exactly 500 generated plans.
+- One plan per scored case.
+- Actual final run output.
+- No manual modifications.
+
+chat_transcript.zip must contain at root:
+- log.txt
+- agent-trace.zip
+
+18. Trace and Log
+
+Keep log.txt:
+- Append-only.
+- UTF-8.
+- LF line endings.
+- Session start entry.
+- One dated entry for each user turn.
+- User Prompt.
+- Agent Response Summary.
+- Actions.
+- Context.
+
+Export relevant coding-agent traces.
+Remove credentials and unrelated sessions.
+Create and verify agent-trace.zip.
+Create and verify chat_transcript.zip.
+
+19. Submission
+
+1. Prepare code.zip.
+2. Generate output.csv through the solution.
+3. Prepare chat_transcript.zip.
+4. Validate live slots/deadlines using HackerRank MCP.
+5. Upload files only after review.
+6. Confirm each file and warning.
+7. Complete final submission only with explicit approval.
+8. Complete the required AI interview.
+
+20. API Key Guidance
+
+Do not add API keys unless an external LLM is required for creative reasoning.
+
+If an API key is later provided:
+- Store it in an environment variable.
+- Never hard-code it in source.
+- Never put it in log.txt or submission ZIP.
+- Test one API call before batching.
+- Use deterministic Python for all financial and metric calculations.
+- Report provider, model, calls, input/output tokens, cost, and nondeterminism.
+
+21. Current Remaining Work
+
+Before source implementation:
+- 37 allocation removals need final source review.
+- 52 net-value cases need exact signed economics review.
+- 44 signed outcome replacements require explicit precedence handling.
+- 76 secondary duplicate snapshot groups require precedence rules.
+- 207 proposed A/B tests require contract classification.
+- 93 allocation changes require case-level approval.
+
+Final state:
+- NOT READY FOR SUBMISSION.
+- Baseline output.csv remains unchanged.
+- Candidate output.csv remains separate.
+- Implement source changes only after explicit approval.
